@@ -1,0 +1,378 @@
+
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Trening Planner & Tracker — Enhanced</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#0b63d6">
+<style>
+  :root{font-family:system-ui,-apple-system,Segoe UI,Roboto,"Helvetica Neue",Arial;--accent:#0b63d6}
+  body{margin:0;padding:0;background:#f6f7fb;color:#111}
+  header{background:linear-gradient(90deg,#fff 0%,#eef5ff 100%);padding:14px 16px;border-bottom:1px solid #e6ecff;display:flex;align-items:center;gap:12px;justify-content:space-between}
+  h1{font-size:16px;margin:0}
+  main{padding:12px;max-width:980px;margin:12px auto}
+  .card{background:#fff;border-radius:10px;padding:12px;margin-bottom:12px;box-shadow:0 1px 4px rgba(20,30,80,0.05)}
+  .tabs{display:flex;gap:8px;flex-wrap:wrap}
+  .tab{padding:8px 10px;border-radius:8px;background:#fff;border:1px solid #eef3ff;cursor:pointer}
+  .tab.active{background:linear-gradient(90deg,var(--accent),#5db4ff);color:#fff;border:none}
+  table{width:100%;border-collapse:collapse;margin-top:8px}
+  th,td{padding:6px 8px;text-align:left;border-bottom:1px solid #f0f4ff;font-size:14px}
+  th{background:#fbfdff;font-weight:600}
+  input[type=number], input[type=text], select{padding:6px;border-radius:6px;border:1px solid #d6e2ff}
+  input[type=number]{width:84px}
+  button{background:var(--accent);color:#fff;padding:8px 10px;border-radius:8px;border:none;cursor:pointer}
+  button.ghost{background:transparent;color:var(--accent);border:1px solid #cfe0ff}
+  .small{font-size:13px;color:#445;opacity:.9}
+  .log-list{max-height:220px;overflow:auto;margin-top:8px}
+  .flex{display:flex;gap:8px;align-items:center}
+  .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .input-inline{display:flex;gap:8px;align-items:center}
+  .done{background:linear-gradient(90deg,#e6fff0,#f0fff7);border-left:4px solid #2aa76a}
+  footer{padding:12px;text-align:center;color:#667;font-size:13px}
+  .muted{color:#6b7280;font-size:13px}
+  @media (max-width:600px){input[type=number]{width:64px} header{padding:10px} main{padding:8px}}
+</style>
+</head>
+<body>
+<header>
+  <div style="display:flex;gap:12px;align-items:center">
+    <div style="width:44px;height:44px;border-radius:10px;background:linear-gradient(90deg,#0b63d6,#5db4ff);display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700">TR</div>
+    <div>
+      <h1>Trening Planner & Tracker — Enhanced</h1>
+      <div class="small">Edytuj plan, śledź progres, eksportuj i dziel się.</div>
+    </div>
+  </div>
+  <div class="tabs" id="tabs"></div>
+</header>
+<main>
+  <div id="viewPlan" class="card view">
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <strong>Plan tygodniowy (edycja)</strong>
+      <div class="flex">
+        <button id="exportBtn" class="ghost">Eksportuj JSON</button>
+        <button id="importBtn" class="ghost">Importuj JSON</button>
+        <button id="resetBtn" class="ghost">Reset</button>
+      </div>
+    </div>
+
+    <div style="margin-top:10px" class="row">
+      <label class="muted">Dzień:</label>
+      <select id="daySelect"></select>
+      <label class="muted">Dodaj ćwiczenie z listy:</label>
+      <select id="exerciseSelect"></select>
+      <button id="addExBtn">Dodaj</button>
+      <button id="addCustomBtn" class="ghost">Dodaj niestandardowe</button>
+    </div>
+
+    <div id="planDays" style="margin-top:12px"></div>
+
+  </div>
+
+  <div id="viewProgress" class="card view" style="display:none">
+    <strong>Rejestr sesji</strong>
+    <div class="small">Zapisane sesje treningowe (ostatnie 100)</div>
+    <div class="log-list" id="logs"></div>
+    <div style="margin-top:8px"><button id="clearLogs" class="ghost">Wyczyść logi</button></div>
+  </div>
+
+  <div id="viewSummary" class="card view" style="display:none">
+    <strong>Podsumowanie</strong>
+    <div class="small">Szybkie statystyki i monitoring postępów</div>
+    <div style="margin-top:8px">
+      <div id="summaryStats"></div>
+      <canvas id="chart" width="800" height="160" style="margin-top:8px;background:#fff;border-radius:8px;border:1px solid #eef3ff;padding:8px"></canvas>
+    </div>
+  </div>
+
+  <div id="viewShare" class="card view" style="display:none">
+    <strong>Udostępnij / Backup</strong>
+    <div class="small">Eksportuj plan jako JSON, skopiuj do schowka lub udostępnij (jeśli urządzenie obsługuje Web Share).</div>
+    <div style="margin-top:8px" class="row">
+      <button id="copyPlan">Kopiuj plan (JSON)</button>
+      <button id="downloadPlan" class="ghost">Pobierz plik .json</button>
+      <button id="nativeShare">Udostępnij (jeśli dostępne)</button>
+    </div>
+  </div>
+</main>
+<footer>Gotowy produkt — mogę przygotować wersję z logowaniem, płatnym kontem i pełnym eksportem PDF / CSV na życzenie.</footer>
+
+<script>
+const PLAN_KEY = "training_plan_v2";
+const LOG_KEY = "training_logs_v2";
+const WEIGHT_KEY = "training_weights_v2";
+
+const defaultLibrary = [
+  "Leg Press","Leg Curl","Leg Extension","Squat (Smith)","Chest Press","Seated Row","Lat Pulldown","Shoulder Press",
+  "Biceps Curl","Triceps Pushdown","Back Extension","Ab Crunch","Hip Thrust","Calf Raise","Machine Fly"
+];
+
+const defaultPlan = [
+  {day:"Poniedziałek", exercises:[
+    {name:"Leg Press", sets:3, reps:"12-15", weight:""},
+    {name:"Leg Curl", sets:3, reps:"12-15", weight:""},
+    {name:"Chest Press", sets:3, reps:"12-15", weight:""},
+    {name:"Seated Row", sets:3, reps:"12-15", weight:""}
+  ]},
+  {day:"Wtorek", exercises:[]},
+  {day:"Środa", exercises:[
+    {name:"Lat Pulldown", sets:3, reps:"12-15", weight:""},
+    {name:"Shoulder Press", sets:3, reps:"12-15", weight:""},
+    {name:"Leg Extension", sets:3, reps:"12-15", weight:""}
+  ]},
+  {day:"Czwartek", exercises:[]},
+  {day:"Piątek", exercises:[
+    {name:"Chest Press", sets:3, reps:"12-15", weight:""},
+    {name:"Back Extension", sets:3, reps:"12-15", weight:""},
+    {name:"Biceps Curl", sets:3, reps:"12-15", weight:""},
+    {name:"Triceps Pushdown", sets:3, reps:"12-15", weight:""}
+  ]},
+  {day:"Sobota", exercises:[]},
+  {day:"Niedziela", exercises:[]}
+];
+
+function loadPlan(){ const raw = localStorage.getItem(PLAN_KEY); if(raw) return JSON.parse(raw); localStorage.setItem(PLAN_KEY, JSON.stringify(defaultPlan)); return defaultPlan; }
+function savePlan(plan){ localStorage.setItem(PLAN_KEY, JSON.stringify(plan)); }
+function loadLogs(){ const raw = localStorage.getItem(LOG_KEY); return raw?JSON.parse(raw):[]; }
+function saveLogs(l){ localStorage.setItem(LOG_KEY, JSON.stringify(l)); }
+function loadWeights(){ const raw = localStorage.getItem(WEIGHT_KEY); return raw?JSON.parse(raw):[]; }
+function saveWeights(w){ localStorage.setItem(WEIGHT_KEY, JSON.stringify(w)); }
+
+let PLAN = loadPlan();
+let LOGS = loadLogs();
+let WEIGHTS = loadWeights();
+let LIB = JSON.parse(localStorage.getItem("exercise_lib_v1") || JSON.stringify(defaultLibrary));
+
+const tabsDef = [
+  {id:"plan","label":"Plan"},
+  {id:"progress","label":"Rejestr"},
+  {id:"summary","label":"Podsumowanie"},
+  {id:"share","label":"Udostępnij"}
+];
+
+function initTabs(){
+  const container = document.getElementById("tabs");
+  tabsDef.forEach(t=>{
+    const b = document.createElement("button"); b.className="tab"; b.textContent=t.label; b.dataset.view=t.id;
+    b.addEventListener("click", ()=>{ setView(t.id); document.querySelectorAll(".tab").forEach(x=>x.classList.remove("active")); b.classList.add("active"); });
+    container.appendChild(b);
+  });
+  container.querySelector(".tab").classList.add("active");
+  setView("plan");
+}
+
+function setView(id){
+  document.querySelectorAll(".view").forEach(v=>v.style.display="none");
+  if(id==="plan") document.getElementById("viewPlan").style.display="block";
+  if(id==="progress") document.getElementById("viewProgress").style.display="block";
+  if(id==="summary") { document.getElementById("viewSummary").style.display="block"; renderSummary(); }
+  if(id==="share") document.getElementById("viewShare").style.display="block";
+}
+
+function renderControls(){
+  const daySelect = document.getElementById("daySelect"); daySelect.innerHTML="";
+  PLAN.forEach((p, idx)=>{ const opt=document.createElement("option"); opt.value=idx; opt.textContent=p.day; daySelect.appendChild(opt); });
+  const exSelect = document.getElementById("exerciseSelect"); exSelect.innerHTML="";
+  LIB.forEach(name=>{ const o=document.createElement("option"); o.value=name; o.textContent=name; exSelect.appendChild(o); });
+  document.getElementById("addExBtn").onclick = ()=>{
+    const d = parseInt(daySelect.value||0); const name = exSelect.value;
+    PLAN[d].exercises.push({name, sets:3, reps:"12-15", weight:""}); savePlan(PLAN); renderPlan();
+  };
+  document.getElementById("addCustomBtn").onclick = ()=>{
+    const d = parseInt(daySelect.value||0); const name = prompt("Nazwa ćwiczenia:"); if(!name) return;
+    LIB.unshift(name); localStorage.setItem("exercise_lib_v1", JSON.stringify(LIB)); renderControls();
+    PLAN[d].exercises.push({name, sets:3, reps:"12-15", weight:""}); savePlan(PLAN); renderPlan();
+  };
+}
+
+function renderPlan(){
+  const container = document.getElementById("planDays"); container.innerHTML="";
+  PLAN.forEach((p, pi)=>{
+    const dayCard = document.createElement("div"); dayCard.className="card"; dayCard.style.marginBottom="8px";
+    const title = document.createElement("div"); title.innerHTML = `<strong>${p.day}</strong> <span class="muted">(${p.exercises.length} ćwiczeń)</span>`;
+    dayCard.appendChild(title);
+    const table = document.createElement("table");
+    const thead = document.createElement("thead"); thead.innerHTML = "<tr><th>Ćwiczenie</th><th>Serii</th><th>Powt.</th><th>Ciężar</th><th>Zrobione</th><th></th></tr>";
+    table.appendChild(thead);
+    const tbody = document.createElement("tbody");
+    p.exercises.forEach((ex, ei)=>{
+      const tr = document.createElement("tr");
+      tr.innerHTML = `<td contenteditable="true" data-day="${pi}" data-ex="${ei}" class="editName">${ex.name}</td>
+                      <td><input type="number" min="1" value="${ex.sets}" data-day="${pi}" data-ex="${ei}" class="setsInput" /></td>
+                      <td><input type="text" value="${ex.reps}" data-day="${pi}" data-ex="${ei}" class="repsInput" /></td>
+                      <td><input type="number" value="${ex.weight||''}" data-day="${pi}" data-ex="${ei}" class="winput" /></td>
+                      <td id="sets-${pi}-${ei}"></td>
+                      <td><button class="ghost" data-day="${pi}" data-ex="${ei}" onclick="removeExercise(this)">Usuń</button></td>`;
+      const cell = tr.querySelector(`#sets-${pi}-${ei}`);
+      const box = document.createElement("div"); box.className="row";
+      for(let s=1;s<=ex.sets;s++){
+        const cb = document.createElement("input");
+        cb.type="checkbox"; cb.id=`cb-${pi}-${ei}-${s}`; cb.dataset.day=pi; cb.dataset.ex=ei; cb.dataset.set=s;
+        cb.addEventListener("change", updateDoneStyle);
+        box.appendChild(cb);
+      }
+      cell.appendChild(box);
+      tbody.appendChild(tr);
+    });
+    table.appendChild(tbody);
+    dayCard.appendChild(table);
+    container.appendChild(dayCard);
+  });
+  attachEditableHandlers();
+  // add quick save buttons
+  setTimeout(()=>{
+    document.querySelectorAll("#planDays .card").forEach((card, idx)=>{
+      if(card.querySelector(".save-btn")) return;
+      const btn = document.createElement("button"); btn.textContent="Zapisz sesję"; btn.className="save-btn"; btn.style.marginTop="8px";
+      btn.onclick = ()=> saveDay(idx);
+      card.appendChild(btn);
+    });
+  },100);
+}
+
+function attachEditableHandlers(){
+  document.querySelectorAll(".editName").forEach(td=>{
+    td.addEventListener("input", (e)=>{
+      const d = e.target.dataset.day*1; const ex = e.target.dataset.ex*1;
+      PLAN[d].exercises[ex].name = e.target.innerText.trim();
+      savePlan(PLAN);
+    });
+  });
+  document.querySelectorAll(".winput").forEach(inp=>{
+    inp.addEventListener("change", (e)=>{
+      const d = e.target.dataset.day*1; const ex = e.target.dataset.ex*1;
+      PLAN[d].exercises[ex].weight = e.target.value;
+      savePlan(PLAN);
+    });
+  });
+  document.querySelectorAll(".setsInput").forEach(inp=>{
+    inp.addEventListener("change", (e)=>{
+      const d = e.target.dataset.day*1; const ex = e.target.dataset.ex*1;
+      let v = parseInt(e.target.value||0); if(v<1) v=1; PLAN[d].exercises[ex].sets = v;
+      savePlan(PLAN); renderPlan();
+    });
+  });
+  document.querySelectorAll(".repsInput").forEach(inp=>{
+    inp.addEventListener("change", (e)=>{
+      const d = e.target.dataset.day*1; const ex = e.target.dataset.ex*1;
+      PLAN[d].exercises[ex].reps = e.target.value;
+      savePlan(PLAN);
+    });
+  });
+}
+
+function removeExercise(btn){ const d=btn.dataset.day*1; const e=btn.dataset.ex*1; PLAN[d].exercises.splice(e,1); savePlan(PLAN); renderPlan(); renderControls(); }
+
+function updateDoneStyle(e){
+  const pi = e.target.dataset.day; const ei = e.target.dataset.ex;
+  const ex = PLAN[pi].exercises[ei];
+  if(!ex) return;
+  let all = true; for(let s=1;s<=ex.sets;s++){ const cb = document.getElementById(`cb-${pi}-${ei}-${s}`); if(!cb || !cb.checked) { all=false; break; } }
+  const row = document.querySelector(`input[data-day="${pi}"][data-ex="${ei}"]`)?.closest("tr");
+  if(row){ if(all) row.classList.add("done"); else row.classList.remove("done"); }
+}
+
+function saveDay(dayIndex){
+  const date = new Date().toISOString();
+  const entries = [];
+  const p = PLAN[dayIndex];
+  p.exercises.forEach((ex, ei)=>{
+    let done = 0;
+    for(let s=1;s<=ex.sets;s++){ const cb = document.getElementById(`cb-${dayIndex}-${ei}-${s}`); if(cb && cb.checked) done++; }
+    entries.push({name:ex.name, sets:ex.sets, reps:ex.reps, weight:ex.weight, doneSets:done});
+  });
+  LOGS.unshift({date, day:p.day, exercises:entries});
+  if(LOGS.length>500) LOGS.pop();
+  saveLogs(LOGS);
+  for(let i=0;i<PLAN.length;i++){ PLAN[i].exercises.forEach((ex, ei)=>{ for(let s=1;s<=ex.sets;s++){ const cb = document.getElementById(`cb-${i}-${ei}-${s}`); if(cb) cb.checked=false; } }); }
+  renderLogs(); renderPlan();
+  alert("Sesja zapisana.");
+}
+
+function renderLogs(){
+  const cont = document.getElementById("logs"); cont.innerHTML="";
+  if(LOGS.length===0){ cont.innerHTML="<div class='small'>Brak zapisanych sesji.</div>"; return; }
+  LOGS.forEach((l, idx)=>{
+    const el = document.createElement("div"); el.style.padding="8px"; el.style.borderBottom="1px solid #f1f6ff";
+    el.innerHTML = `<div style="display:flex;justify-content:space-between"><strong>${new Date(l.date).toLocaleString()}</strong><span class="small">${l.day}</span></div>`;
+    l.exercises.forEach(ex=>{ el.innerHTML += `<div class="small">${ex.name} — ${ex.doneSets}/${ex.sets} (ciężar:${ex.weight||'-'})</div>`; });
+    cont.appendChild(el);
+  });
+}
+
+function renderSummary(){
+  const stats = {sessions:LOGS.length, totalSetsDone:0, totalSetsPlanned:0, uniqueExercises: new Set()};
+  LOGS.forEach(s=>{ s.exercises.forEach(e=>{ stats.totalSetsDone += e.doneSets; stats.totalSetsPlanned += e.sets; stats.uniqueExercises.add(e.name); }) });
+  const canvas = document.getElementById("chart"); const ctx = canvas.getContext("2d");
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  const data = WEIGHTS.slice().reverse().slice(0,30).reverse();
+  if(data.length===0){ ctx.fillStyle="#667"; ctx.font="14px system-ui"; ctx.fillText("Brak zapisanej wagi",12,22); }
+  else {
+    const vals = data.map(d=>d.w*1); const min = Math.min(...vals)-1; const max = Math.max(...vals)+1;
+    const pad = 24; const w = canvas.width-2*pad; const h = canvas.height-2*pad;
+    ctx.strokeStyle="#e6eefc"; ctx.beginPath();
+    for(let i=0;i<5;i++){ ctx.moveTo(pad, pad + i*(h/4)); ctx.lineTo(pad+w, pad + i*(h/4)); }
+    ctx.stroke();
+    ctx.beginPath(); ctx.strokeStyle="#0b63d6"; ctx.lineWidth=2;
+    data.forEach((d,i)=>{ const x = pad + (i/(data.length-1||1))*w; const y = pad + h - ((d.w - min)/(max-min||1))*h; if(i===0) ctx.moveTo(x,y); else ctx.lineTo(x,y); ctx.fillStyle="#0b63d6"; ctx.beginPath(); ctx.arc(x,y,3,0,2*Math.PI); ctx.fill(); });
+    ctx.stroke();
+  }
+  document.getElementById("summaryStats").innerHTML = `<div class="small">Sesje: <strong>${stats.sessions}</strong> · Serie wykonane: <strong>${stats.totalSetsDone}</strong> · Serie zaplanowane: <strong>${stats.totalSetsPlanned}</strong> · Różne ćwiczenia: <strong>${stats.uniqueExercises.size}</strong></div>`;
+}
+
+// export/import
+document.getElementById("exportBtn").addEventListener("click", ()=>{
+  const data = {plan:PLAN, lib:LIB, logs:LOGS, weights:WEIGHTS};
+  const s = JSON.stringify(data, null, 2);
+  const w = window.open("about:blank","_blank"); w.document.write("<pre>"+s.replace(/</g,'&lt;')+"</pre>");
+});
+document.getElementById("importBtn").addEventListener("click", ()=>{
+  const txt = prompt("Wklej JSON eksportu (anuluj aby wyjść):");
+  if(!txt) return;
+  try{
+    const obj = JSON.parse(txt);
+    if(obj.plan) { PLAN = obj.plan; savePlan(PLAN); }
+    if(obj.lib) { LIB = obj.lib; localStorage.setItem("exercise_lib_v1", JSON.stringify(LIB)); }
+    if(obj.logs) { LOGS = obj.logs; saveLogs(LOGS); }
+    if(obj.weights) { WEIGHTS = obj.weights; saveWeights(WEIGHTS); }
+    renderControls(); renderPlan(); renderLogs(); renderSummary();
+    alert("Import zakończony.");
+  } catch(e){ alert("Błąd importu JSON: " + e.message); }
+});
+
+document.getElementById("copyPlan").addEventListener("click", ()=>{
+  const data = {plan:PLAN, lib:LIB};
+  navigator.clipboard.writeText(JSON.stringify(data)).then(()=> alert("Plan skopiowany do schowka."), ()=> alert("Kopiowanie nie powiodło się."));
+});
+document.getElementById("downloadPlan").addEventListener("click", ()=>{
+  const data = {plan:PLAN, lib:LIB};
+  const blob = new Blob([JSON.stringify(data, null, 2)], {type:"application/json"});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a"); a.href = url; a.download = "training_plan_export.json"; a.click(); URL.revokeObjectURL(url);
+});
+document.getElementById("nativeShare").addEventListener("click", ()=>{
+  const payload = {title:"Mój plan treningowy", text:"Eksport planu treningowego", url:location.href};
+  if(navigator.share) navigator.share(payload).catch(()=>alert("Udostępnianie przerwane."));
+  else alert("Twoje urządzenie nie obsługuje Web Share API. Możesz skopiować JSON.");
+});
+
+document.getElementById("clearLogs").addEventListener("click", ()=>{ if(confirm("Wyczyścić wszystkie logi?")){ LOGS=[]; saveLogs(LOGS); renderLogs(); renderSummary(); } });
+
+function init(){
+  initTabs();
+  renderControls();
+  renderPlan();
+  renderLogs();
+  renderSummary();
+}
+
+window.removeExercise = removeExercise;
+init();
+
+if('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js').then(function(reg){ console.log('SW registered', reg); }).catch(function(err){ console.log('SW reg failed', err); });
+}
+</script>
+</body>
+</html>
